@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>就活管理アプリ</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2563eb">
+
+<style>
+body { font-family: sans-serif; margin:0; padding:20px; background:#f5f7fb; }
+.container { max-width:1000px; margin:auto; }
+
+h1 { text-align:center; }
+
+.card {
+  background:#fff;
+  padding:15px;
+  margin-bottom:15px;
+  border-radius:12px;
+  box-shadow:0 2px 6px rgba(0,0,0,0.1);
+}
+
+input, textarea, select {
+  width:100%;
+  padding:10px;
+  margin-top:5px;
+  margin-bottom:10px;
+  box-sizing:border-box;
+}
+
+button {
+  padding:10px;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+}
+
+.loginBtn { background:#4285F4; color:#fff; width:100%; }
+.saveBtn { background:#2563eb; color:#fff; width:100%; }
+.deleteBtn { background:#dc2626; color:#fff; margin-top:5px; }
+.editBtn { background:#16a34a; color:#fff; margin-top:5px; }
+
+.hidden { display:none; }
+
+.deadline-red { border-left:6px solid red; }
+.deadline-yellow { border-left:6px solid orange; }
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>📘 就活管理アプリ</h1>
+
+<div id="loginArea" class="card">
+<h2>ログイン</h2>
+<button id="loginBtn" class="loginBtn">Googleでログイン</button>
+</div>
+
+<div id="appArea" class="hidden">
+
+<div class="card">
+<p id="userInfo"></p>
+<button id="logoutBtn">ログアウト</button>
+</div>
+
+<div class="card">
+<h2>企業登録</h2>
+
+<input id="company">
+<input id="industry">
+<input id="internName">
+<input id="url">
+
+<label>締切</label>
+<input type="date" id="deadline">
+
+<label>結果</label>
+<input type="date" id="resultDate">
+
+<select id="status">
+<option>未応募</option>
+<option>ES提出</option>
+<option>Webテスト</option>
+<option>面接</option>
+<option>内定</option>
+</select>
+
+<textarea id="es"></textarea>
+<textarea id="gakuchika"></textarea>
+<textarea id="motivation"></textarea>
+<textarea id="pr"></textarea>
+<textarea id="question"></textarea>
+<textarea id="answer"></textarea>
+<textarea id="memo"></textarea>
+
+<button id="saveBtn" class="saveBtn">保存</button>
+</div>
+
+<div id="list"></div>
+
+</div>
+
+</div>
+
+<script type="module">
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app.js";
+import {
+getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js";
+
+import {
+getFirestore, collection, addDoc, query, where, onSnapshot, doc, deleteDoc, updateDoc
+} from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js";
+
+
+// Firebase
+const firebaseConfig = {
+  apiKey: "AIzaSyAW2XofKbeunaguEc9nBcQHtBPt39KXsw0",
+  authDomain: "shukatukanri-1.firebaseapp.com",
+  projectId: "shukatukanri-1",
+  storageBucket: "shukatukanri-1.appspot.com",
+  messagingSenderId: "773529841892",
+  appId: "1:773529841892:web:e2702062d2f650ebb2bcf1"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const provider = new GoogleAuthProvider();
+
+
+// ⭐ DOMまとめ（重要）
+const loginArea = document.getElementById("loginArea");
+const appArea = document.getElementById("appArea");
+const userInfo = document.getElementById("userInfo");
+const saveBtn = document.getElementById("saveBtn");
+const list = document.getElementById("list");
+
+const company = document.getElementById("company");
+const industry = document.getElementById("industry");
+const internName = document.getElementById("internName");
+const url = document.getElementById("url");
+const deadline = document.getElementById("deadline");
+const resultDate = document.getElementById("resultDate");
+const status = document.getElementById("status");
+const es = document.getElementById("es");
+const gakuchika = document.getElementById("gakuchika");
+const motivation = document.getElementById("motivation");
+const pr = document.getElementById("pr");
+const question = document.getElementById("question");
+const answer = document.getElementById("answer");
+const memo = document.getElementById("memo");
+
+
+let user = null;
+let editId = null;
+
+
+// ログイン
+document.getElementById("loginBtn").onclick = () => {
+  signInWithPopup(auth, provider);
+};
+
+document.getElementById("logoutBtn").onclick = () => {
+  signOut(auth);
+};
+
+
+// 状態
+onAuthStateChanged(auth, (u) => {
+  if (u) {
+    user = u;
+    loginArea.classList.add("hidden");
+    appArea.classList.remove("hidden");
+    userInfo.innerHTML = `${u.displayName}<br>${u.email}`;
+    loadData();
+  } else {
+    user = null;
+    loginArea.classList.remove("hidden");
+    appArea.classList.add("hidden");
+  }
+});
+
+
+// 保存
+saveBtn.onclick = async () => {
+  if (!user) return;
+
+  const data = {
+    company: company.value,
+    industry: industry.value,
+    internName: internName.value,
+    url: url.value,
+    deadline: deadline.value,
+    resultDate: resultDate.value,
+    status: status.value,
+    es: es.value,
+    gakuchika: gakuchika.value,
+    motivation: motivation.value,
+    pr: pr.value,
+    question: question.value,
+    answer: answer.value,
+    memo: memo.value
+  };
+
+  if (editId) {
+    await updateDoc(doc(db, "shukatsu", editId), data);
+    editId = null;
+  } else {
+    await addDoc(collection(db, "shukatsu"), {
+      uid: user.uid,
+      ...data
+    });
+  }
+
+  clearForm();
+};
+
+
+// 読み込み
+function loadData() {
+  const q = query(collection(db, "shukatsu"), where("uid", "==", user.uid));
+
+  onSnapshot(q, (snap) => {
+    list.innerHTML = "";
+
+    snap.forEach(d => {
+      const item = { id: d.id, ...d.data() };
+
+      list.innerHTML += `
+      <div class="card">
+        <b>${item.company}</b><br>
+        ${item.industry}<br>
+        ${item.status}<br>
+
+        <button class="editBtn" onclick='editItem(${JSON.stringify(item)})'>編集</button>
+        <button class="deleteBtn" onclick="del('${item.id}')">削除</button>
+      </div>
+      `;
+    });
+  });
+}
+
+
+// 編集
+window.editItem = (item) => {
+  editId = item.id;
+
+  company.value = item.company;
+  industry.value = item.industry;
+  internName.value = item.internName;
+  url.value = item.url;
+  deadline.value = item.deadline;
+  resultDate.value = item.resultDate;
+  status.value = item.status;
+  es.value = item.es;
+  gakuchika.value = item.gakuchika;
+  motivation.value = item.motivation;
+  pr.value = item.pr;
+  question.value = item.question;
+  answer.value = item.answer;
+  memo.value = item.memo;
+};
+
+
+// 削除
+window.del = async (id) => {
+  await deleteDoc(doc(db, "shukatsu", id));
+};
+
+
+// クリア
+function clearForm() {
+  company.value = "";
+  industry.value = "";
+  internName.value = "";
+  url.value = "";
+  deadline.value = "";
+  resultDate.value = "";
+  es.value = "";
+  gakuchika.value = "";
+  motivation.value = "";
+  pr.value = "";
+  question.value = "";
+  answer.value = "";
+  memo.value = "";
+}
+
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js");
+}
+</script>
+</body>
+</html>
